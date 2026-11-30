@@ -1,0 +1,100 @@
+package SingleIssue
+import chisel3._
+import chisel3.util._
+import Core.Constants._
+import Core.Instructions._
+import scala.collection.mutable
+
+class Core extends Module{
+  val io = IO(new Bundle{
+    val imem = Flipped(new IMemPortIO())
+    val dmem = Flipped(new DMemPortIO())
+  })
+
+  /* 基础设施 */
+  val pc_reg = RegInit(START_ADDR)   // 程序起始地址，此处设置为0
+
+  /* 取指 */
+  pc_reg := pc_reg + 4.U(WORD_LEN.W)
+  io.imem.addr := pc_reg >> 2        // imem内部是以4字节的字编址的
+  val inst = io.imem.inst
+
+  /* 调试打印 */
+  printf(p"pc_reg: 0x${Hexadecimal(pc_reg)}\n")
+  printf(p"inst: 0x${Hexadecimal(inst)}\n")
+  printf("-----------\n")
+
+  /* 译码 */
+  val regfile = RegInit(VecInit(Seq.fill(32)(0.U(WORD_LEN.W))))   // 寄存器文件
+  val rs1_addr = inst(19, 15)
+  val rs2_addr = inst(24, 20)
+  val wb_addr = inst(11, 7)
+
+  val rs1_data = Mux((rs1_addr =/= 0.U(WORD_LEN.W)),   // R0读出为0
+    regfile(rs1_addr), 0.U(WORD_LEN.W))
+  val rs2_data = Mux((rs2_addr =/= 0.U(WORD_LEN.W)),   // R0读出为0
+    regfile(rs2_addr), 0.U(WORD_LEN.W))
+
+  /* 调试信息 */
+  printf(p"rs1_addr: ${rs1_addr}\n")
+  printf(p"rs1_data: 0x${Hexadecimal(rs1_data)}\n")
+  printf(p"rs2_addr: ${rs2_addr}\n")
+  printf(p"rs2_data: 0x${Hexadecimal(rs2_data)}\n")
+
+  val imm_i = inst(31, 20)
+  val imm_i_sext = Cat(Fill(20, imm_i(11)), imm_i)
+  val imm_s = Cat(inst(31,25), inst(11,7))
+  val imm_s_sext = Cat(Fill(20, imm_s(11)), imm_s)
+
+  /*================ EX阶段 ==================*/
+  val alu_out = MuxCase(
+    0.U(WORD_LEN.W),
+    Seq(
+      (inst === LW) -> (rs1_data + imm_i_sext),
+      (inst === SW) -> (rs1_data + imm_s_sext),
+      (inst === ADD) -> (rs1_data + rs2_data),
+      (inst === ADDI) -> (rs1_data + imm_i_sext),
+      (inst === SUB) -> (rs1_data - rs2_data),
+      (inst === AND) -> (rs1_data & rs2_data),
+      (inst === OR) -> (rs1_data | rs2_data),
+      (inst === XOR) -> (rs1_data ^ rs2_data),
+      (inst === ANDI) -> (rs1_data & imm_i_sext),
+      (inst === ORI) -> (rs1_data | imm_i_sext),
+      (inst === XORI) -> (rs1_data ^ imm_i_sext)
+    )
+  )
+
+  /*================ MEM阶段 =================*/
+  io.dmem.addr := alu_out >> 2   // 指令用的字节地址，内存用的字地址
+  io.dmem.write_enable := (inst === SW)
+  io.dmem.write_data := rs2_data
+
+  /*================ WB阶段 ==================*/
+  val wb_data = Mux(inst === LW, io.dmem.read_data, alu_out)
+
+  when(
+    inst === LW || inst === ADD || inst === ADDI || inst === SUB
+      || inst === AND || inst === OR || inst === XOR || inst === ANDI
+      || inst === ORI || inst === XORI
+  ) {
+    regfile(wb_addr) := wb_data
+  }
+
+  /*========调试打印===========*/
+  printf(p"wb_addr, 0x${Hexadecimal(wb_addr)}\n")
+  printf(p"alu_out: 0x${Hexadecimal(alu_out)}\n")
+  printf(p"wb_data: 0x${Hexadecimal(wb_data)}\n")
+  printf(p"dmem.addr: 0x${Hexadecimal(io.dmem.addr)}\n")
+  printf(p"dmem.wen: 0x${Hexadecimal(io.dmem.write_enable)}\n")
+  printf(p"dmem.wdata: 0x${Hexadecimal(io.dmem.write_data)}\n")
+
+  // 仿真观察用：x5(t0)、x6(t1)、x7(t2)、x10(a0) 的寄存器值
+  val debug_x5 = regfile(5)
+  val debug_x6 = regfile(6)
+  val debug_x7 = regfile(7)
+  val debug_x10 = regfile(10)
+  dontTouch(debug_x5)
+  dontTouch(debug_x6)
+  dontTouch(debug_x7)
+  dontTouch(debug_x10)
+}

@@ -1,0 +1,9 @@
+target/
+project/target/
+project/project/
+.bsp/
+.idea/
+.metals/
+.vscode/
+test_run_dir/
+*.vcd

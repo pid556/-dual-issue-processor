@@ -121,13 +121,11 @@ class Core extends Module{
   // 第一数据通路写回
   val wb_data = Mux(inst === LW, io.dmem.read_data, alu_out)
 
-  when(
+  val wb_valid = (
     inst === LW || inst === ADD || inst === ADDI || inst === SUB
       || inst === AND || inst === OR || inst === XOR || inst === ANDI
       || inst === ORI || inst === XORI
-  ) {
-    regfile(wb_addr) := wb_data
-  }
+  )
 
   // 第二数据通路写回
   val wb_data_2 = MuxCase(
@@ -137,12 +135,22 @@ class Core extends Module{
     )
   )
 
-  when(
+  val wb_valid_2 = (
     inst2 === LW || inst2 === ADD || inst2 === ADDI || inst2 === SUB
       || inst2 === AND || inst2 === OR || inst2 === XOR || inst2 === ANDI
       || inst2 === ORI || inst2 === XORI
-  ) {
-    regfile(wb_addr_2) := wb_data_2   // 两个支路不要同时写相同的寄存器
+  )
+
+  // 若两路写回地址相同（WAW冒险），按程序顺序以第二条指令的结果为准，
+  // 第一支路在此情况下放弃写回
+  val waw_conflict = wb_valid && wb_valid_2 && (wb_addr === wb_addr_2)
+
+  when(wb_valid && !waw_conflict) {
+    regfile(wb_addr) := wb_data
+  }
+
+  when(wb_valid_2) {
+    regfile(wb_addr_2) := wb_data_2   // 寄存器相同时，第二条指令的写回结果生效
   }
 
   /*========调试打印===========*/

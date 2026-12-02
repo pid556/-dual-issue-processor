@@ -8,6 +8,11 @@ class Top(memoryFile: String = "") extends Module {
 
   core.io.imem <> memory.io.imem
   core.io.dmem <> memory.io.dmem
+
+  val io = IO(new Bundle {
+    val debug = Output(chiselTypeOf(core.io.debug))
+  })
+  io.debug := core.io.debug
 }
 
 object Top extends App {

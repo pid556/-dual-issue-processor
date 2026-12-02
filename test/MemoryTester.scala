@@ -15,6 +15,9 @@ class MemoryTester(mem: => Memory) extends BasicTester {
   dut.io.dmem.addr := 0.U(32.W)
   dut.io.dmem.write_data := 0.U(32.W)
   dut.io.dmem.write_enable := false.B
+  dut.io.dmem.addr_2 := 0.U(32.W)
+  dut.io.dmem.write_data_2 := 0.U(32.W)
+  dut.io.dmem.write_enable_2 := false.B
 
   switch(cycle) {
     is(0.U) {

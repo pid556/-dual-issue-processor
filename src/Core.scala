@@ -9,6 +9,12 @@ class Core extends Module{
   val io = IO(new Bundle{
     val imem = Flipped(new IMemPortIO())
     val dmem = Flipped(new DMemPortIO())
+    val debug = Output(new Bundle {
+      val x5 = UInt(WORD_LEN.W)
+      val x6 = UInt(WORD_LEN.W)
+      val x7 = UInt(WORD_LEN.W)
+      val x10 = UInt(WORD_LEN.W)
+    })
   })
 
   /* 基础设施 */
@@ -43,6 +49,24 @@ class Core extends Module{
   val imm_i_sext = Cat(Fill(20, imm_i(11)), imm_i)
   val imm_s = Cat(inst(31,25), inst(11,7))
   val imm_s_sext = Cat(Fill(20, imm_s(11)), imm_s)
+
+  /* B型立即数（分支偏移）：仅第一发射槽支持BEQ，第二槽不译码分支立即数 */
+  // imm[12]=inst(31), imm[11]=inst(7), imm[10:5]=inst(30,25), imm[4:1]=inst(11,8), imm[0]=0
+  val imm_b_sext = Cat(
+    Fill(19, inst(31)), inst(31), inst(7), inst(30, 25), inst(11, 8), 0.U(1.W)
+  )
+
+  /* 分支判断：BEQ仅允许出现在第一发射槽 */
+  val is_beq = (inst === BEQ)
+  val branch_taken = is_beq && (rs1_data === rs2_data)   // 相等则分支成立
+  val branch_target = pc_reg + imm_b_sext                 // 分支目标地址 = 当前PC + 符号扩展偏移
+
+  // 分支成立时覆盖默认的顺序PC；不成立则维持 pc_reg+8 的双发射顺序取指
+  when(branch_taken) {
+    pc_reg := branch_target
+  }
+
+  printf(p"is_beq: ${is_beq}, branch_taken: ${branch_taken}, branch_target: 0x${Hexadecimal(branch_target)}\n")
 
   /* 译码器2：从指令2中译码出对应字段 */
   val rs1_addr_2 = inst2(19, 15)   // 从指令2中译码出的寄存器编号
@@ -114,7 +138,7 @@ class Core extends Module{
 
   // 第二数据通路访存
   io.dmem.addr_2 := alu_out_2 >> 2          // 把访存地址传输给扩展的内存接口
-  io.dmem.write_enable_2 := (inst2 === SW)  // 把写使能传输给扩展的内存接口
+  io.dmem.write_enable_2 := (inst2 === SW) && !branch_taken  // 分支成立时，第二槽处于被冲刷的错误路径，禁止写内存
   io.dmem.write_data_2 := rs2_data_2        // 把写数据传输给扩展的内存接口
 
   /*================ WB阶段 ==================*/
@@ -139,7 +163,7 @@ class Core extends Module{
     inst2 === LW || inst2 === ADD || inst2 === ADDI || inst2 === SUB
       || inst2 === AND || inst2 === OR || inst2 === XOR || inst2 === ANDI
       || inst2 === ORI || inst2 === XORI
-  )
+  ) && !branch_taken   // 分支成立时第二槽被冲刷（它取自错误路径pc+4），不允许写回
 
   // 若两路写回地址相同（WAW冒险），按程序顺序以第二条指令的结果为准，
   // 第一支路在此情况下放弃写回
@@ -168,12 +192,8 @@ class Core extends Module{
   printf(p"dmem.wdata_2: 0x${Hexadecimal(io.dmem.write_data_2)}\n")
 
   // 仿真观察用：x5(t0)、x6(t1)、x7(t2)、x10(a0) 的寄存器值
-  val debug_x5 = regfile(5)
-  val debug_x6 = regfile(6)
-  val debug_x7 = regfile(7)
-  val debug_x10 = regfile(10)
-  dontTouch(debug_x5)
-  dontTouch(debug_x6)
-  dontTouch(debug_x7)
-  dontTouch(debug_x10)
+  io.debug.x5 := regfile(5)
+  io.debug.x6 := regfile(6)
+  io.debug.x7 := regfile(7)
+  io.debug.x10 := regfile(10)
 }
